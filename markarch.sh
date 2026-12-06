@@ -45,12 +45,16 @@ echo -ne "
 lsblk -d
 echo "Type the Full Name of the drive you wouldl ike to install Arch Linux on"
 read DEVNAME
-if [ "$DEVNAME" != "nvme0n1" ] || [ "$DEVNAME" != "nvme0n2" ] || [ "$DEVNAME" != "sda" ] || [ "$DEVNAME" != "sdb" ]; then
-    echo "Disk $DEVNAME is not supported at this time."
-    echo "Exiting Installation..."
-    sleep 5s
-    exit
-fi
+case "$DEVNAME" in
+    nvme0n1|nvme0n2) PART="${DEVNAME}p" ;;
+    sda|sdb) PART="$DEVNAME" ;;
+    *)
+        echo "Disk $DEVNAME is not supported at this time."
+        echo "Exiting Installation..."
+        sleep 5s
+        exit 1
+        ;;
+esac
 echo "Do you want to install VirtualBox Guest Additions? [Y/n]"
 read VIRBOX
 clear
@@ -135,15 +139,12 @@ parted -s /dev/$DEVNAME mkpart primary fat32 1MB 500MB
 parted -s /dev/$DEVNAME mkpart primary linux-swap 500MB 1.5GB
 parted -s /dev/$DEVNAME mkpart primary ext4 1.5GB 100%
 parted -s /dev/$DEVNAME set 1 boot on
-if [ "$DEVNAME" = "nvme0n1" ]; then
-    DEVNAME="nvme0n1p"
-fi
-mkfs.fat -F 32 /dev/"$DEVNAME"1
-mkswap /dev/"$DEVNAME"2
-mkfs.ext4 /dev/"$DEVNAME"3
-swapon /dev/"$DEVNAME"2
-mount /dev/"$DEVNAME"3 /mnt
-mount --mkdir /dev/"$DEVNAME"1 /mnt/boot/efi
+mkfs.fat -F 32 /dev/"$PART"1
+mkswap /dev/"$PART"2
+mkfs.ext4 /dev/"$PART"3
+swapon /dev/"$PART"2
+mount /dev/"$PART"3 /mnt
+mount --mkdir /dev/"$PART"1 /mnt/boot/efi
 
 echo -ne "
 ---------------------------------
@@ -161,9 +162,6 @@ echo -ne "
 ---Installing GRUB Bootloader----
 ---------------------------------
 "
-if [ "$DEVNAME" = "nvme0n1p" ]; then
-    DEVNAME="nvme0n1"
-fi
 arch-chroot /mnt /bin/bash <<EOF
 grub-install --efi-directory=/boot/efi --target=x86_64-efi /dev/$DEVNAME --recheck
 grub-mkconfig -o /boot/grub/grub.cfg
