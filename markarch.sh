@@ -162,7 +162,18 @@ echo -ne "
 ---Installing GRUB Bootloader----
 ---------------------------------
 "
-arch-chroot /mnt /bin/bash <<EOF
+# Hand the answers to the chroot through a root-only file. printf %q escapes
+# them so passwords and names with special characters survive intact.
+(
+umask 077
+printf 'DEVNAME=%q\nUSER=%q\nPASS=%q\nPCNAME=%q\nDECHOICE=%q\nBROWSER=%q\nCODECHOICE=%q\nINSTYPE=%q\nVIRBOX=%q\n' \
+    "$DEVNAME" "$USER" "$PASS" "$PCNAME" "$DECHOICE" "$BROWSER" "$CODECHOICE" "$INSTYPE" "$VIRBOX" > /mnt/root/markarch.vars
+)
+# The quoted 'EOF' stops the outer shell from expanding variables in this
+# block; they expand inside the chroot, after the vars file is loaded.
+arch-chroot /mnt /bin/bash <<'EOF'
+source /root/markarch.vars
+rm -f /root/markarch.vars
 grub-install --efi-directory=/boot/efi --target=x86_64-efi /dev/$DEVNAME --recheck
 grub-mkconfig -o /boot/grub/grub.cfg
 
@@ -184,13 +195,16 @@ echo -ne "
 ---------------------------------
 "
 
-useradd -m -G wheel,storage,audio,power -s /bin/bash $USER
-SUSTR="%wheel ALL=(ALL) ALL"
-sed -i "/^$SUSTR/s/^# //" "/etc/sudoers"
-echo $USER:$PASS | chpasswd
-LINE="$USER ALL=(ALL) ALL"
-echo "$LINE" | sudo EDITOR='tee -a' visudo
-echo root:$PASS | chpasswd
+useradd -m -G wheel,storage,audio,power -s /bin/bash "$USER"
+# Let the wheel group use sudo (with a password). Only this one line is uncommented.
+sed -i 's/^# %wheel ALL=(ALL:ALL) ALL$/%wheel ALL=(ALL:ALL) ALL/' /etc/sudoers
+printf '%s:%s\n' "$USER" "$PASS" | chpasswd
+printf 'root:%s\n' "$PASS" | chpasswd
+unset PASS
+# Temporary rule so makepkg -si can install AUR packages without a password
+# prompt during setup. Removed again before the script finishes.
+echo "$USER ALL=(ALL) NOPASSWD: /usr/bin/pacman" > /etc/sudoers.d/10-markarch-install
+chmod 440 /etc/sudoers.d/10-markarch-install
 
 echo -ne "
 ---------------------------------
@@ -235,7 +249,6 @@ fi
 if [ "$BROWSER" = "firefox" ] || [ "$BROWSER" = "chromium" ] || [ "$BROWSER" = "vivaldi" ]; then
     pacman -S "$BROWSER" --noconfirm --needed
 elif [ "$BROWSER" = "brave-bin" ] || [ "$BROWSER" = "google-chrome" ] || [ "$BROWSER" = "microsoft-edge-stable-bin" ] || [ "$BROWSER" = "thorium-browser-bin" ] || [ "$BROWSER" = "floorp" ]; then
-    echo "$USER ALL=(ALL) NOPASSWD: /usr/bin/pacman" | sudo tee -a /etc/sudoers >/dev/null
     sudo -u "${USER}" sh -c "cd /home/$USER && git clone https://aur.archlinux.org/${BROWSER}.git && cd ${BROWSER} && makepkg -si --noconfirm"
     rm -rf /home/$USER/$BROWSER
 fi
@@ -247,7 +260,7 @@ elif [ "$CODECHOICE" = "vscodium-bin" ] || [ "$CODECHOICE" = "cursor-appimage" ]
 fi
 
 if [ "$INSTYPE" != "2" ]; then
-    sed -i '/$USER ALL=(ALL) NOPASSWD: \/usr\/bin\/pacman/d' /etc/sudoers
+    rm -f /etc/sudoers.d/10-markarch-install
 fi
 if [ "$VIRBOX" = "y" ]; then
     mkdir /home/$USER/Desktop
@@ -287,7 +300,7 @@ pacman -S vlc flatpak fastfetch gimp remind bitwarden libreoffice-fresh element-
 echo 'alias neofetch="fastfetch -c paleofetch.jsonc"' >> /home/$USER/.bashrc
 sudo -u $USER sh -c "cd /home/$USER && git clone https://aur.archlinux.org/spotube-bin.git && cd /home/$USER/spotube-bin && makepkg -si --noconfirm"
 rm -rf /home/$USER/spotube-bin
-sed -i '/$USER ALL=(ALL) NOPASSWD: \/usr\/bin\/pacman/d' /etc/sudoers
+rm -f /etc/sudoers.d/10-markarch-install
 
 fi
 
