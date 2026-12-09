@@ -174,7 +174,10 @@ printf 'DEVNAME=%q\nUSER=%q\nPASS=%q\nPCNAME=%q\nDECHOICE=%q\nBROWSER=%q\nCODECH
 arch-chroot /mnt /bin/bash <<'EOF'
 source /root/markarch.vars
 rm -f /root/markarch.vars
-grub-install --efi-directory=/boot/efi --target=x86_64-efi /dev/$DEVNAME --recheck
+grub-install --efi-directory=/boot/efi --target=x86_64-efi --bootloader-id=arch --recheck
+# Also install to the fallback path EFI/BOOT/BOOTX64.EFI. Firmware that loses or
+# ignores the "arch" boot entry (VirtualBox does this) boots from here instead.
+grub-install --efi-directory=/boot/efi --target=x86_64-efi --removable --recheck
 grub-mkconfig -o /boot/grub/grub.cfg
 
 echo -ne "
