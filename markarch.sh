@@ -249,6 +249,85 @@ else
     echo "No Desktop Environment has been selected, skipping.."
 fi
 
+
+# Wallpaper setup
+case "$DECHOICE" in
+1|2|3|4|5)
+mkdir -p /usr/share/backgrounds/markarch
+curl -fsSL https://raw.githubusercontent.com/markh-tn/markarch/main/markarchwallpaper.png -o /usr/share/backgrounds/markarch/markarchwallpaper.png
+chmod 644 /usr/share/backgrounds/markarch/markarchwallpaper.png
+
+# Users can change the wallpaper afterwards and it wont be reset
+cat > /usr/local/bin/markarch-wallpaper <<'WALL'
+#!/usr/bin/env bash
+WALLPAPER=/usr/share/backgrounds/markarch/markarchwallpaper.png
+DONE="${XDG_CONFIG_HOME:-$HOME/.config}/markarch-wallpaper-set"
+[ -f "$DONE" ] && exit 0
+[ -f "$WALLPAPER" ] || exit 0
+
+wait_for() {
+    for _ in $(seq 1 30); do
+        pgrep -u "$(id -u)" -x "$1" >/dev/null && return 0
+        sleep 1
+    done
+    return 1
+}
+
+DESKTOP="$(echo "$XDG_CURRENT_DESKTOP" | tr '[:upper:]' '[:lower:]')"
+case "$DESKTOP" in
+    *cinnamon*)
+        gsettings set org.cinnamon.desktop.background picture-uri "file://$WALLPAPER" || exit 1
+        gsettings set org.cinnamon.desktop.background picture-options zoom
+        ;;
+    *gnome*)
+        gsettings set org.gnome.desktop.background picture-uri "file://$WALLPAPER" || exit 1
+        gsettings set org.gnome.desktop.background picture-uri-dark "file://$WALLPAPER"
+        gsettings set org.gnome.desktop.background picture-options zoom
+        ;;
+    *xfce*)
+        wait_for xfdesktop || exit 1
+        sleep 2
+        PROPS="$(xfconf-query -c xfce4-desktop -l | grep '/last-image$')"
+        if [ -z "$PROPS" ]; then
+            for MON in $(xrandr --listmonitors | awk 'NR>1 {print $NF}'); do
+                PROPS="$PROPS /backdrop/screen0/monitor$MON/workspace0/last-image"
+            done
+        fi
+        [ -n "$PROPS" ] || exit 1
+        for P in $PROPS; do
+            xfconf-query -c xfce4-desktop -p "$P" -n -t string -s "$WALLPAPER"
+            xfconf-query -c xfce4-desktop -p "${P%last-image}image-style" -n -t int -s 5
+        done
+        ;;
+    *lxqt*)
+        wait_for pcmanfm-qt || exit 1
+        pcmanfm-qt --set-wallpaper="$WALLPAPER" --wallpaper-mode=zoom || exit 1
+        ;;
+    *kde*|*plasma*)
+        wait_for plasmashell || exit 1
+        sleep 3
+        plasma-apply-wallpaperimage "$WALLPAPER" || exit 1
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+mkdir -p "$(dirname "$DONE")"
+touch "$DONE"
+WALL
+chmod 755 /usr/local/bin/markarch-wallpaper
+
+cat > /etc/xdg/autostart/markarch-wallpaper.desktop <<'WALL'
+[Desktop Entry]
+Type=Application
+Name=markarch wallpaper
+Exec=/usr/local/bin/markarch-wallpaper
+NoDisplay=true
+WALL
+;;
+esac
+
 if [ "$BROWSER" = "firefox" ] || [ "$BROWSER" = "chromium" ] || [ "$BROWSER" = "vivaldi" ]; then
     pacman -S "$BROWSER" --noconfirm --needed
 elif [ "$BROWSER" = "brave-bin" ] || [ "$BROWSER" = "google-chrome" ] || [ "$BROWSER" = "microsoft-edge-stable-bin" ] || [ "$BROWSER" = "thorium-browser-bin" ] || [ "$BROWSER" = "floorp" ]; then
